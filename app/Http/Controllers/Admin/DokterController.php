@@ -1,0 +1,119 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Exports\DokterExport;
+use App\Http\Controllers\Controller;
+use App\Models\Poli;
+use App\Models\User;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\View\View;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+
+class DokterController extends Controller
+{
+    public function index(): View
+    {
+        $dokters = User::where('role', 'dokter')->with('poli')->get();
+
+        return view('admin.dokter.index', compact('dokters'));
+    }
+
+    public function create(): View
+    {
+        $polis = Poli::all();
+
+        return view('admin.dokter.create', compact('polis'));
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'nama' => 'required|string|max:255',
+            'alamat' => 'required|string',
+            'no_ktp' => 'required|string|max:16|unique:users,no_ktp',
+            'no_hp' => 'required|string|max:15',
+            'id_poli' => 'required|exists:poli,id',
+            'email' => 'required|email|unique:users,email',
+            'password' => 'required|string|min:6',
+        ]);
+
+        User::create([
+            'nama' => $request->nama,
+            'alamat' => $request->alamat,
+            'no_ktp' => $request->no_ktp,
+            'no_hp' => $request->no_hp,
+            'id_poli' => $request->id_poli,
+            'email' => $request->email,
+            'password' => Hash::make($request->password),
+            'role' => 'dokter',
+        ]);
+
+        return redirect()->route('dokter.index')
+            ->with('success', 'Data Dokter Berhasil di tambahkan');
+    }
+
+    public function edit(User $dokter): View
+    {
+        $polis = Poli::all();
+
+        return view('admin.dokter.edit', compact('dokter', 'polis'));
+    }
+
+    public function update(Request $request, User $dokter): RedirectResponse
+    {
+        $request->validate([
+            'nama' => 'required|string|max:255',
+            'alamat' => 'required|string',
+            'no_ktp' => 'required|string|max:16|unique:users,no_ktp,'.$dokter->id,
+            'no_hp' => 'required|string|max:15',
+            'id_poli' => 'required|exists:poli,id',
+            'email' => 'required|email|unique:users,email,'.$dokter->id,
+            'password' => 'nullable|string|min:6',
+        ]);
+
+        $updateData = [
+            'nama' => $request->nama,
+            'alamat' => $request->alamat,
+            'no_ktp' => $request->no_ktp,
+            'no_hp' => $request->no_hp,
+            'id_poli' => $request->id_poli,
+            'email' => $request->email,
+        ];
+
+        if ($request->filled('password')) {
+            $updateData['password'] = Hash::make($request->password);
+        }
+
+        $dokter->update($updateData);
+
+        return redirect()->route('dokter.index')
+            ->with('success', 'Data Dokter Berhasil di ubah');
+    }
+
+    public function destroy(User $dokter): RedirectResponse
+    {
+        $dokter->delete();
+
+        return redirect()->route('dokter.index')
+            ->with('success', 'Data Dokter Berhasil dihapus');
+    }
+
+    public function exportExcel(): BinaryFileResponse
+    {
+        return Excel::download(new DokterExport, 'data-dokter.xlsx');
+    }
+
+    public function exportPdf(): Response
+    {
+        $dokters = User::where('role', 'dokter')->with('poli')->orderBy('nama')->get();
+        $pdf = Pdf::loadView('admin.exports.dokter-pdf', compact('dokters'));
+
+        return $pdf->download('data-dokter.pdf');
+    }
+}
